@@ -1,11 +1,10 @@
 import { useState } from "react";
 import { ethers } from "ethers";
 import axios from "axios";
-const CONTRACT_ADDRESS = "0x423bdBA1ef567D64A7Ed29562020617f0F40B6bF";
 import contractData from "./CropInsurance.json";
 import "./App.css";
 
-
+const CONTRACT_ADDRESS = "0x423bdBA1ef567D64A7Ed29562020617f0F40B6bF";
 const CONTRACT_ABI = contractData.abi;
 const BACKEND_URL = "https://crop-insurance-backend-dr08.onrender.com";
 
@@ -43,7 +42,7 @@ export default function App() {
   const [account, setAccount] = useState(null);
   const [contract, setContract] = useState(null);
   const [activeTab, setActiveTab] = useState("farmer");
-  const isInsurer = account && contract && account.toLowerCase() === "0x23189a2B5e6809b38F2E69e8daeEf3b31Dc6Bd6E".toLowerCase();
+  const isInsurer = account && contract && account.toLowerCase() === "0x23189a2b5e6809b38f2e69e8daeef3b31dc6bd6e".toLowerCase();
 
   // Registration
   const [isRegistered, setIsRegistered] = useState(false);
@@ -133,7 +132,8 @@ export default function App() {
       setIpfsHash(res.data.ipfsHash);
     } catch (e) {
       console.error(e);
-      alert("Failed to analyze. Make sure backend is running.");
+      const errorMsg = e.response?.data?.error || "Failed to analyze. Make sure backend is running.";
+      alert(`❌ ${errorMsg}`);
     } finally { setAnalyzing(false); }
   }
 
@@ -321,7 +321,6 @@ export default function App() {
                 </div>
 
               ) : (
-                // ── REGISTERED: show full farmer flow ──
                 <>
                   <Stepper step={currentStep} />
 

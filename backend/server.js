@@ -7,11 +7,16 @@ const crypto = require("crypto");
 const axios = require("axios");
 const FormData = require("form-data");
 const rateLimit = require("express-rate-limit");
+const imghash = require('imghash');
+const sharp = require('sharp');
+const fs = require('fs');
+const path = require('path');
+const exifr = require('exifr');
 
 dotenv.config();
 
 const app = express();
-app.use(cors({ 
+app.use(cors({
   origin: [
     "http://localhost:5173",
     "https://crop-insurance-dapp.vercel.app",
@@ -20,10 +25,74 @@ app.use(cors({
 }));
 app.use(express.json());
 
+// ── PERCEPTUAL HASH STORE ──
+const HASHES_FILE = path.join(__dirname, 'seen_hashes.json');
+
+function loadSeenHashes() {
+  try {
+    if (fs.existsSync(HASHES_FILE)) {
+      return JSON.parse(fs.readFileSync(HASHES_FILE, 'utf8'));
+    }
+  } catch (e) {}
+  return [];
+}
+
+function saveHash(hash) {
+  const hashes = loadSeenHashes();
+  hashes.push({ hash, timestamp: Date.now() });
+  fs.writeFileSync(HASHES_FILE, JSON.stringify(hashes));
+}
+
+function hammingDistance(hash1, hash2) {
+  let distance = 0;
+  for (let i = 0; i < Math.min(hash1.length, hash2.length); i++) {
+    if (hash1[i] !== hash2[i]) distance++;
+  }
+  return distance;
+}
+
+function isDuplicate(newHash) {
+  const seenHashes = loadSeenHashes();
+  for (const entry of seenHashes) {
+    const distance = hammingDistance(newHash, entry.hash);
+    if (distance < 10) return true; // images >90% similar are duplicates
+  }
+  return false;
+}
+
+// ── IMAGE AUTHENTICITY CHECK ──
+async function validateImageAuthenticity(buffer) {
+  const warnings = [];
+  try {
+    const exif = await exifr.parse(buffer, {
+      pick: ['Make', 'Model', 'DateTime', 'GPSLatitude', 'GPSLongitude', 'Software']
+    });
+
+    if (!exif) {
+      warnings.push("No EXIF metadata found — image may be downloaded or AI-generated.");
+    } else {
+      const software = exif.Software || '';
+      const aiSignatures = ['midjourney', 'stable diffusion', 'dall-e', 'firefly', 'canva ai', 'imagen'];
+      const isAIGenerated = aiSignatures.some(sig => software.toLowerCase().includes(sig));
+
+      if (isAIGenerated) {
+        return { valid: false, reason: "Image appears to be AI-generated. Real crop photos required." };
+      }
+
+      if (!exif.Make && !exif.Model) {
+        warnings.push("No camera information found in image metadata.");
+      }
+    }
+  } catch (e) {
+    warnings.push("Could not read image metadata.");
+  }
+  return { valid: true, warnings };
+}
+
 // ── RATE LIMITING ──
 const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 20,                   // max 20 requests per IP per 15 min
+  windowMs: 15 * 60 * 1000,
+  max: 20,
   message: { error: "Too many requests, please try again later." },
 });
 app.use("/analyze", limiter);
@@ -77,6 +146,39 @@ app.post("/analyze", upload.array("images", 3), async (req, res) => {
       return res.status(400).json({ error: "No images uploaded" });
     }
 
+    // ── STEP 1: Generate perceptual hash ──
+    const pngBuffer = await sharp(req.files[0].buffer).png().toBuffer();
+    const tempPath = path.join(__dirname, `temp_${Date.now()}.png`);
+    fs.writeFileSync(tempPath, pngBuffer);
+
+    let imageHash;
+    try {
+      imageHash = await imghash.hash(tempPath);
+    } finally {
+      if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+    }
+
+    // ── STEP 2: Check for duplicate image ──
+    if (isDuplicate(imageHash)) {
+      return res.status(400).json({
+        success: false,
+        error: "Duplicate image detected. This crop image has already been used in a previous claim."
+      });
+    }
+
+    // ── STEP 3: Validate image authenticity (BEFORE saving hash) ──
+    const authCheck = await validateImageAuthenticity(req.files[0].buffer);
+    if (!authCheck.valid) {
+      return res.status(400).json({
+        success: false,
+        error: authCheck.reason
+      });
+    }
+
+    // ── STEP 4: Save hash (only after passing all checks) ──
+    saveHash(imageHash);
+
+    // ── STEP 5: AI Analysis ──
     const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
     const prompt = `You are an agricultural disease detection expert.
@@ -99,29 +201,42 @@ Analyze all images together and respond with ONLY valid JSON, no markdown, no ba
     let text = result.response.text().replace(/```json|```/g, "").trim();
     const report = JSON.parse(text);
 
+    // ── STEP 6: Validate report fields ──
     const required = ["disease", "severity", "confidence", "affectedArea", "recommendation", "compensationEligible"];
     for (const field of required) {
       if (!(field in report)) throw new Error(`Missing field: ${field}`);
     }
 
+    // ── STEP 7: Confidence threshold check ──
     const CONFIDENCE_THRESHOLD = 0.70;
     if (report.confidence < CONFIDENCE_THRESHOLD) {
       return res.status(200).json({
-        success: false, rejected: true,
+        success: false,
+        rejected: true,
         reason: `AI confidence too low (${(report.confidence * 100).toFixed(0)}%). Please upload clearer images.`,
         confidence: report.confidence,
       });
     }
 
+    // ── STEP 8: Upload report to IPFS ──
     const reportString = JSON.stringify(report);
     const reportHash = "0x" + crypto.createHash("sha256").update(reportString).digest("hex");
     const ipfsHash = await uploadToIPFS(reportString, `crop-report-${Date.now()}.json`);
 
-    res.json({ success: true, report, reportHash, ipfsHash, ipfsUrl: `https://gateway.pinata.cloud/ipfs/${ipfsHash}` });
+    res.json({
+      success: true,
+      report,
+      reportHash,
+      ipfsHash,
+      ipfsUrl: `https://gateway.pinata.cloud/ipfs/${ipfsHash}`,
+      warnings: authCheck.warnings || []
+    });
 
   } catch (error) {
     console.error("Analyze error:", error.message);
-    if (error.code === "LIMIT_FILE_SIZE") return res.status(400).json({ error: "File too large. Max 5MB." });
+    if (error.code === "LIMIT_FILE_SIZE") {
+      return res.status(400).json({ error: "File too large. Max 5MB." });
+    }
     res.status(500).json({ error: "Analysis failed. Please try again." });
   }
 });
