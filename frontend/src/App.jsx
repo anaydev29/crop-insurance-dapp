@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { ethers } from "ethers";
 import axios from "axios";
+const CONTRACT_ADDRESS = "0x423bdBA1ef567D64A7Ed29562020617f0F40B6bF";
 import contractData from "./CropInsurance.json";
 import "./App.css";
 
-const CONTRACT_ADDRESS = "0x5FbDB2315678afecb367f032d93F642f64180aa3";
+
 const CONTRACT_ABI = contractData.abi;
-const BACKEND_URL = "http://localhost:5000";
+const BACKEND_URL = "https://crop-insurance-backend-dr08.onrender.com";
 
 function Stepper({ step }) {
   const steps = ["Upload", "AI Analysis", "File Claim"];
@@ -42,7 +43,7 @@ export default function App() {
   const [account, setAccount] = useState(null);
   const [contract, setContract] = useState(null);
   const [activeTab, setActiveTab] = useState("farmer");
-  const isInsurer = account && contract && account.toLowerCase() === "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266".toLowerCase();
+  const isInsurer = account && contract && account.toLowerCase() === "0x23189a2B5e6809b38F2E69e8daeEf3b31Dc6Bd6E".toLowerCase();
 
   // Registration
   const [isRegistered, setIsRegistered] = useState(false);
