@@ -11,7 +11,13 @@ const rateLimit = require("express-rate-limit");
 dotenv.config();
 
 const app = express();
-app.use(cors({ origin: "http://localhost:5173" })); // only allow your frontend
+app.use(cors({ 
+  origin: [
+    "http://localhost:5173",
+    "https://crop-insurance-dapp.vercel.app",
+    "https://crop-insurance-dapp-o2kca649y-anaydev29s-projects.vercel.app"
+  ]
+}));
 app.use(express.json());
 
 // ── RATE LIMITING ──
