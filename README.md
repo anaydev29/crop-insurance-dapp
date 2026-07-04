@@ -2,9 +2,9 @@
 
 An AI-powered decentralized crop insurance platform built on Ethereum. Farmers upload crop photos, get instant AI disease diagnosis, and file blockchain-verified insurance claims. Insurers verify and release compensation automatically via smart contracts.
 
-## 🎯 Live Demo
-
-> Deploy to Sepolia testnet coming soon
+## 🌐 Live Demo
+- **Frontend:** https://crop-insurance-dapp.vercel.app
+- **Contract:** https://sepolia.etherscan.io/address/0x423bdBA1ef567D64A7Ed29562020617f0F40B6bF
 
 ## 🏗️ Architecture
 Farmer uploads crop image
